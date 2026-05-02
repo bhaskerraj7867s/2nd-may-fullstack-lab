@@ -1,49 +1,51 @@
 const express = require("express");
-const fs = require("fs");
+const mongoose = require("mongoose");
+const dotenv = require("dotenv");
+const Url = require("./models/Url");
+const urlRoutes = require("./routes/url");
+
+dotenv.config();
 
 const app = express();
+
+// Middleware
 app.use(express.json());
 
-const FILE = "data.json";
+// Connect to MongoDB
+mongoose
+  .connect(process.env.MONGO_URI)
+  .then(() => console.log("✅ MongoDB Connected"))
+  .catch((err) => {
+    console.error("❌ MongoDB connection error:", err.message);
+    process.exit(1);
+  });
 
-const readData = () => {
-  return JSON.parse(fs.readFileSync(FILE));
-};
+// API Routes
+app.use("/api", urlRoutes);
 
+// @route   GET /:shortCode
+// @desc    Redirect to original URL
+app.get("/:shortCode", async (req, res) => {
+  try {
+    const url = await Url.findOne({ shortCode: req.params.shortCode });
 
-const writeData = (data) => {
-  fs.writeFileSync(FILE, JSON.stringify(data, null, 2));
-};
+    if (!url) {
+      return res.status(404).json({ error: "Short URL not found" });
+    }
 
+    // Increment click count
+    url.clicks++;
+    await url.save();
 
-app.get("/items", (req, res) => {
-  res.json(readData());
+    // Redirect to original URL
+    return res.redirect(url.originalUrl);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Server error" });
+  }
 });
 
-
-app.post("/items", (req, res) => {
-  const data = readData();
-
-  const newItem = {
-    id: Date.now(),
-    ...req.body
-  };
-
-  data.push(newItem);
-  writeData(data);
-
-  res.status(201).json(newItem);
-});
-
-app.delete("/items/:id", (req, res) => {
-  let data = readData();
-
-  const newData = data.filter(i => i.id != req.params.id);
-
-  writeData(newData);
-  res.json({ message: "Deleted" });
-});
-
-app.listen(3000, () => {
-  console.log("Server running on http://localhost:3000");
+const PORT = process.env.PORT || 5000;
+app.listen(PORT, () => {
+  console.log(`Server running on http://localhost:${PORT}`);
 });
